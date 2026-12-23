@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="token" content="{{ token }}">
+<title>cuts</title>
+<link rel="icon" href="/assets/logo.svg">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div id="app" data-s="boot" data-v="strip">
+  <div id="pic">
+    <svg id="mark" viewBox="0 0 90 160" aria-hidden="true">
+      <path class="ghost" d="M90 54V0H0V160H90V82L74 94V144H16V16H74V66Z"/>
+      <g id="frame"><path pathLength="100" d="M90 68V0H0V160H90V68"/><path pathLength="100" d="M74 68V16H16V144H74V68"/></g>
+      <path id="ink" pathLength="100" d="M90 54V0H0V160H90V82L74 94V144H16V16H74V66Z"/>
+      <path id="piece" d="M90 54L74 66V94L90 82Z"/>
+      <path class="blade" d="M112 37.500L54 81"/><path class="blade" d="M112 65.500L54 109"/>
+    </svg>
+    <button id="open-folder" class="hole" data-a="open" aria-label="choose a folder" title="choose a folder"></button>
+    <div id="halt" class="hole"></div>
+    <div id="after" class="hole"></div>
+  </div>
+  <div id="word" aria-hidden="true">cuts</div>
+  <button id="by" data-a="site" title="xaocaf.github.io">@xaocaf</button>
+  <div id="bar">
+    <button id="home" data-a="home" aria-label="another folder" title="another folder"><svg viewBox="-4 -4 98 168"><path d="M90 54V0H0V160H90V82L74 94V144H16V16H74V66Z"/></svg></button>
+    <span id="help"></span>
+    <span id="tools"></span>
+  </div>
+  <div id="row"></div>
+  <div id="film"><div id="track"></div><span id="now"></span></div>
+  <div id="sheet"></div>
+  <div id="tip"></div><div id="size" aria-hidden="true"></div>
+  <div id="look"></div>
+  <div id="keys" role="group" aria-label="shortcuts"></div>
+  <div id="say" role="status"></div>
+</div>
+<script src="/assets/app.js"></script>
+</body>
+</html>
