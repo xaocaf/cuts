@@ -42,13 +42,13 @@ python test.py
 ## how it works
 
 a python app: a native window over a local flask server, with the reel drawn in webgl. clips are read in the
-background so the window stays smooth, and the heavy work is left to ffmpeg.
+background so the window stays smooth. opencv measures and steadies the shots, ffmpeg reads and writes the video.
 
 | file | about |
 |---|---|
 | [`lib/film.py`](lib/film.py) | probes each clip and reads keyframes for the preview |
 | [`lib/draft.py`](lib/draft.py) | picks the moment, length and zoom of every shot |
-| [`lib/render.py`](lib/render.py) | stabilizes, grades and encodes with ffmpeg, on the graphics chip when it can |
+| [`lib/render.py`](lib/render.py) | stabilizes, grades and writes the reel, on the graphics chip when it can |
 | [`lib/reader.py`](lib/reader.py) | reads the clips in the background |
 
 ## license
