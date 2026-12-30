@@ -14,10 +14,10 @@ const P={
   gra:'<path class="f" d="M5 5h2v2H5zM11 4h2v2h-2zM17 6h2v2h-2zM8 10h2v2H8zM14 11h2v2h-2zM4 14h2v2H4zM10 16h2v2h-2zM18 15h2v2h-2zM6 19h2v2H6zM15 19h2v2h-2z"/>',vig:'<path d="M3 3h18v18H3z"/><circle cx="12" cy="12" r="5.500"/>'};
 const svg=(n,c='')=>`<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 /* every action has a key; the letters are read as typed, so any keyboard layout works */
-const KEY={play:'space',undo:'u',look:'l',mix:'n',render:'r',strip:'s',sheet:'s',zoom:'z',other:'m',lock:'h',bin:'delete',keys:'?'};
+const KEY={play:'space',undo:'u',look:'l',mix:'n',render:'r',strip:'s',sheet:'s',zoom:'z',speed:'v',other:'m',lock:'h',bin:'delete',keys:'?'};
 const B=(a,n,name,c='',sp='')=>`<button class="i ${c}" data-a="${a}" aria-label="${name}" title="${name}${KEY[a]?' ('+KEY[a]+')':''}"${sp?` data-speed="${sp}"`:''}>${svg(n)}</button>`;
 const HELP=[[['play','space',' '],['next shot','← →','ArrowRight'],['move shot','⇧← ⇧→','ArrowRight',1]],
-  [['remove','del','Delete'],['zoom','z'],['another moment','m'],['hold','h'],['trim start','b ⇧b','b'],['trim end','e ⇧e','e']],
+  [['remove','del','Delete'],['zoom','z'],['speed','v'],['another moment','m'],['hold','h'],['trim start','b ⇧b','b'],['trim end','e ⇧e','e']],
   [['strip or sheet','s'],['look','l'],['new draft','n'],['undo','u']],[['render','r'],['another folder','o']]];
 
 
@@ -349,7 +349,7 @@ addEventListener('keydown',e=>{const s=app.dataset.s,k=e.key;if(s==='boot'&&(k==
   if(k===' '){e.preventDefault();DO.play()}
   else if((k==='Delete'||k==='Backspace')&&sel){e.preventDefault();const x=sel;DO.bin().then(()=>{if(!x.keep&&!shots.find(o=>o.id===x.id)?.keep&&!sel&&!drag&&!playing&&app.dataset.s==='edit')pick(cur)})}
   else if(k==='Escape'){if($('look').classList.contains('on'))DO.look();else pick(null)}
-  else if(low==='z')shot(()=>hit('zoom'));else if(low==='m')shot(()=>hit('other'));else if(low==='h')shot(()=>hit('lock'));
+  else if(low==='z')shot(()=>hit('zoom'));else if(low==='v')shot(()=>hit('speed'));else if(low==='m')shot(()=>hit('other'));else if(low==='h')shot(()=>hit('lock'));
   else if(low==='b'||low==='e')shot(()=>trim(low==='b',e.shiftKey?-3:3,e.repeat));
   else if(low==='s')turn(view==='strip'?'sheet':'strip');
   else if({l:1,n:1,u:1,r:1}[low])hit({l:'look',n:'mix',u:'undo',r:'render'}[low]);
