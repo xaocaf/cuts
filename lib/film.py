@@ -118,9 +118,8 @@ def probe(path):
 
 
 def read_frames(path, start, dur, w, h, fps, pix, scaler="area", speed=1.0, slowmo="flow", src_fps=30.0):
-    """decode [start, start+dur) of the source; speed < 1 stretches it into slow motion"""
+    """decode [start, start+dur) of the source, retimed to fps by speed"""
     ch = 1 if pix == "gray" else 3
-    vf = f"fps={fps},scale={w}:{h}:flags={scaler}"
     if speed < 0.999:
         vf = f"scale={w}:{h}:flags={scaler},setpts=(PTS-STARTPTS)/{speed:.5f}"
         if src_fps * speed >= fps - 1 or slowmo == "dup":     # e.g. 60 fps source: real frames exist
@@ -128,9 +127,16 @@ def read_frames(path, start, dur, w, h, fps, pix, scaler="area", speed=1.0, slow
         elif slowmo == "blend":
             vf += f",framerate=fps={fps}"
         else:                                                  # motion-interpolated in-between frames
+            # a couple of held tail frames let minterpolate finish a clip that ends here;
+            # callers only read the requested length, so the tail never reaches the reel
+            vf += f",tpad=stop_mode=clone:stop_duration={2.0 / fps:.6f}"
             vf += f",minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1"
         dur += 4.0 / max(src_fps, 1.0)       # interpolators end a few frames early; caller trims to length
-    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", local(path), "-an",
+    elif speed > 1.001:
+        vf = f"setpts=(PTS-STARTPTS)/{speed:.5f},fps={fps},scale={w}:{h}:flags={scaler}"
+    else:
+        vf = f"fps={fps},scale={w}:{h}:flags={scaler}"
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start:.6f}", "-t", f"{dur:.6f}", "-i", local(path), "-an",
            "-vf", vf, "-f", "rawvideo", "-pix_fmt", pix, "-"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **quiet())
     _readers.add(p)

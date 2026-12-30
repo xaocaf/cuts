@@ -21,6 +21,14 @@ def make(path, seconds, size="360x640", source="testsrc2"):
                     "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", path], check=True)
 
 
+def make_numbered(path, seconds=0.5, fps=30):
+    import numpy as np
+    raw = b"".join(np.full((64, 64), 8 + i * 6, np.uint8).tobytes() for i in range(round(seconds * fps)))
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "64x64",
+                    "-r", str(fps), "-i", "-", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-crf", "0", path], input=raw, check=True)
+
+
 def frames_of(path):
     out = subprocess.check_output(["ffprobe", "-v", "error", "-count_frames", "-show_entries",
                                    "stream=codec_type,width,height,nb_read_frames", "-of", "json", path])
@@ -351,6 +359,65 @@ class Cuts(unittest.TestCase):
             self.assertAlmostEqual(b - a, 1 / 30, 3)
         v = cv2.VideoCapture(out)
         self.assertLess(v.read()[1].mean(), 12)              # fades in from black
+
+    def test_frames_follow_speed(self):
+        import numpy as np
+        path = os.path.join(TMP, "numbered.mp4")
+        if not os.path.exists(path):
+            make_numbered(path)
+
+        def means(start, dur, speed, slowmo="flow", src_fps=30):
+            raw = b"".join(film.read_frames(path, start, dur, 64, 64, 30, "gray", speed=speed,
+                                            slowmo=slowmo, src_fps=src_fps))
+            return np.frombuffer(raw, np.uint8).reshape(-1, 64 * 64).mean(1)
+
+        ref = means(0.0, 0.5, 1.0)
+        self.assertEqual(len(ref), 15)
+        expected = {0.5: 30, 0.75: 20, 1.0: 15, 1.25: 12, 1.5: 10}
+        for speed, n in expected.items():
+            got = means(0.0, 0.5, speed, "dup" if speed < 1 else "flow")
+            self.assertGreaterEqual(len(got), n, speed)
+            idx = [int(np.argmin(np.abs(ref - v))) for v in got[:n]]
+            self.assertEqual(idx[0], 0, speed)
+            self.assertTrue(all(a <= b for a, b in zip(idx, idx[1:])), (speed, idx))
+            if speed == 1.0:
+                self.assertEqual(idx, list(range(15)))
+            elif speed > 1.0:
+                self.assertTrue(all(a < b for a, b in zip(idx, idx[1:])), (speed, idx))
+            else:
+                self.assertGreater(len(set(idx)), 1, speed)
+
+        inside = means(0.2, 0.2, 1.5)
+        self.assertGreaterEqual(len(inside), 4)
+        idx = [int(np.argmin(np.abs(ref - v))) for v in inside[:4]]
+        self.assertTrue(all(5 <= i <= 12 for i in idx), idx)
+        self.assertTrue(all(a < b for a, b in zip(idx, idx[1:])), idx)
+
+    def test_flow_slowmo_reaches_the_end_without_freezing(self):
+        import numpy as np
+        path = os.path.join(TMP, "numbered.mp4")
+        if not os.path.exists(path):
+            make_numbered(path)
+        for speed, n in ((0.5, 30), (0.75, 20)):
+            raw = b"".join(film.read_frames(path, 0.0, 0.5, 64, 64, 30, "gray", speed=speed,
+                                            slowmo="flow", src_fps=30))
+            frames = np.frombuffer(raw, np.uint8).reshape(-1, 64 * 64).mean(1)
+            self.assertGreaterEqual(len(frames), n, speed)
+            tail = frames[n - 6:n]
+            self.assertGreater(float(np.ptp(tail)), 0.5, (speed, tail))   # no frozen padding inside the shot
+
+    def test_speed_retiming_handles_other_source_rates(self):
+        import numpy as np
+        for fps in (24, 60):
+            path = os.path.join(TMP, f"numbered-{fps}.mp4")
+            if not os.path.exists(path):
+                make_numbered(path, fps=fps)
+            for speed, n in ((0.5, 30), (1.5, 10)):
+                raw = b"".join(film.read_frames(path, 0.0, 0.5, 64, 64, 30, "gray", speed=speed,
+                                                slowmo="flow", src_fps=fps))
+                frames = np.frombuffer(raw, np.uint8).reshape(-1, 64 * 64).mean(1)
+                self.assertGreaterEqual(len(frames), n, (fps, speed))
+                self.assertGreater(len(set(frames[:n])), 1, (fps, speed))
 
     def test_copies_of_removed_clips_are_cleaned(self):
         cache = film.folder_cache(self.src)

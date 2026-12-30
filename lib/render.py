@@ -68,7 +68,7 @@ def prep(s, clip, st, n):
         grays = [cv2.transform(f, mix) for f in frames][:n]
     finally:
         frames.close()
-    if not grays:
+    if len(grays) < n:
         raise CutsError(f"can't read {clip.name}")
     p1, p99 = np.percentile(np.stack(grays[::3]), [1, 99]) / 255.0
     res = None
@@ -119,13 +119,11 @@ def shot_frames(i, s, clip, st, n, vig, gain):
     frames = read_frames(info["path"], s["start"], s["dur"] * s["speed"], dw, dh, FPS, "bgr24", "lanczos",
                          speed=s["speed"], slowmo=st["slowmo"], src_fps=info["fps"])
     try:
-        last = None
         for k in range(n):
             fr = next(frames, None)
-            last = fr if fr is not None else last
-            if last is None:
+            if fr is None:
                 raise CutsError(f"can't read {clip.name}")
-            gray = cv2.transform(last, mix)
+            gray = cv2.transform(fr, mix)
             if res is not None:
                 img = render_stabilized_frame(gray, min(k, len(res.matrices) - 1), res, (OW, OH),
                                               extra_zoom=float(z[k]))
