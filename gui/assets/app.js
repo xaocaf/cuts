@@ -201,9 +201,11 @@ const DO={
   play(){playing?stop():play()},
   strip(){turn('strip')},sheet(){turn('sheet')},
   zoom(){save();mine(sel);sel.zoom={in:'out',out:'none',none:'in'}[sel.zoom];if(!sel.rate)sel.rate=.04/FPS;repick();solo(sel)},
-  speed(){const s=sel;if(!s)return;save();mine(s);const z=amt(s),to=nextSpeed(s.speed),cf=C(s).sec*FPS,span=s.span??s.n*s.speed;let n=Math.max(1,Math.round(span/to)),maxN=Math.max(1,Math.floor((cf-s.a)/to+1e-6));n=Math.min(n,maxN);
+  speed(){const s=sel;if(!s)return;const old=rects();save();mine(s);const z=amt(s),to=nextSpeed(s.speed),cf=C(s).sec*FPS,span=s.span??s.n*s.speed;let n=Math.max(1,Math.round(span/to)),maxN=Math.max(1,Math.floor((cf-s.a)/to+1e-6));n=Math.min(n,maxN);
     while(n>1&&s.a+n*to>cf+1e-9)n--;if(s.a+n*to>cf)s.a=Math.max(0,cf-n*to);
-    s.speed=to;s.n=n;s.span=n*to;if(s.zoom!=='none')s.rate=z/n;repick();paint();solo(s)},
+    s.speed=to;s.n=n;s.span=n*to;if(s.zoom!=='none')s.rate=z/n;repick();paint();flow(old,260);
+    const b=$('tip').querySelector('[data-a=speed]');if(b&&!calm)b.animate([{transform:'scale(.94)'},{transform:'scale(1)'}],{duration:180,easing:EASE});
+    solo(s)},
   other(){const s=sel;ask(async()=>{const o=await api('moment',pack(s));if(!shots.includes(s)||app.dataset.s!=='edit')return;save();mine(s);s.a=o.start*FPS;s.focus=o.focus;paint();if(!calm)el(s)?.animate([{opacity:0},{opacity:1}],400);if(sel===s)solo(s)})},
   lock(){save();mine(sel);sel.lock=!sel.lock;paint();repick()},
   async bin(){if(live().length<2)return;const s=sel,e=el(s);save();const at0=startOf(s),turnNo=past.length;mine(s);s.keep=false;pick(null);stop();
