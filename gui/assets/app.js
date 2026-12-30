@@ -32,7 +32,7 @@ function say(e){const b=$('say');b.textContent=e.message||e;b.classList.add('on'
 /* a shot: clip, a = first source frame, n = frames in the reel, rate = zoom per frame */
 let clips=[],shots=[],chunk=30,cur=null,pos=0,sel=null,T=0,extra=0,view='strip',playing=false,seed=0,past=[],busy=false,again=false,held=false,run=0,anim=0,drag=null,left=0,round=0,wake=()=>{};
 const L={sky:0,contrast:1.15,grain:.015,vignette:.3};
-const N=s=>s.n,C=s=>clips[s.clip],most=s=>Math.max(1,Math.floor(C(s).sec*FPS/s.speed+1e-6)),least=s=>Math.min(8,most(s));
+const C=s=>clips[s.clip],most=s=>Math.max(1,Math.floor(C(s).sec*FPS/s.speed+1e-6)),least=s=>Math.min(8,most(s));
 const live=()=>shots.filter(s=>s.keep),total=()=>live().reduce((x,s)=>x+s.n,0),px=f=>f/FPS*PPS;
 const startOf=s=>{let f=0;for(const x of live()){if(x===s)return f;f+=x.n}return f};
 const byId=i=>shots.find(s=>s.id===+i),state=s=>{app.dataset.s=s};
@@ -301,9 +301,9 @@ $('film').addEventListener('pointerdown',e=>{if(app.dataset.s!=='edit'||e.button
   const h=e.target.closest('.h'),el=e.target.closest('.sh'),s=el&&byId(el.dataset.id);
   drag={x:e.clientX,last:e.clientX,t:performance.now(),vel:0,T0:T,el,s,base:0,a:s?.a,n:s?.n,kind:h?(h.classList.contains('l')?'left':'right'):s&&s===sel?'move':'scrub'};
   if(h){save();mine(s);drag.moved=true;tip()}wake()});
-$('film').addEventListener('pointermove',e=>{const d=drag;if(!d||d.sheet)return;const dx=e.clientX-d.x;if(!d.moved&&Math.abs(dx)<5)return;
+$('film').addEventListener('pointermove',e=>{const d=drag;if(!d||d.sheet)return;const dx=e.clientX-d.x,s=d.s;if(!d.moved&&Math.abs(dx)<5)return;
   if(!d.moved){d.moved=true;if(d.kind==='move'){save();mine(s);d.el.classList.add('lift')}tip()}
-  const f=Math.round(dx/PPS*FPS),s=d.s;
+  const f=Math.round(dx/PPS*FPS);
   if(d.kind==='scrub'){const now=performance.now();d.vel=.7*d.vel+.3*(e.clientX-d.last)/Math.max(1,now-d.t);d.last=e.clientX;d.t=now;if(sel)pick(null);at(d.T0-dx/PPS*FPS);show()}
   if(d.kind==='right'){s.n=Math.max(least(s),Math.min(Math.floor((C(s).sec*FPS-s.a)/s.speed+1e-6),d.n+f));s.span=s.n*s.speed;size(d.el,s);cur=s;pos=s.n-1;show();place();bubble(d.el.getBoundingClientRect().right-10,s)}
   if(d.kind==='left'){const k=Math.min(d.n-least(s),Math.max(-Math.floor(d.a/s.speed+1e-6),f));s.a=Math.max(0,d.a+k*s.speed);s.n=d.n-k;s.span=s.n*s.speed;size(d.el,s);extra=px(k);cur=s;pos=0;show();place();bubble(d.el.getBoundingClientRect().left+8,s)}
@@ -374,6 +374,8 @@ addEventListener('dragenter',flush);addEventListener('drop',e=>{e.preventDefault
 window.cutsDropped=r=>r.error?say(r.error):load(r.total);
 addEventListener('resize',()=>{if(app.dataset.s==='edit'&&!drag)paint()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();flush()}});
+const releaseGL=()=>{if(!gl)return;try{gl.finish();gl.getExtension('WEBGL_lose_context')?.loseContext()}catch{}};
+addEventListener('pagehide',releaseGL);addEventListener('beforeunload',releaseGL);
 addEventListener('contextmenu',e=>e.preventDefault());
 $('help').innerHTML=B('keys','keys','shortcuts');
 $('keys').innerHTML=HELP.map(g=>`<div>${g.map(([t,k,key,up])=>`<button data-k="${key||k}"${up?' data-up':''}>${t}<span>${k}</span></button>`).join('')}</div>`).join('');
