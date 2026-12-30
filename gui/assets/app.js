@@ -7,7 +7,7 @@ const P={
   mix:'<path d="M2 6h5l9 12h5M2 18h5l2.500-3.300M13.500 9.300L16 6h5M18 3l3 3-3 3M18 15l3 3-3 3"/>',look:'<circle cx="12" cy="12" r="9"/><path class="f" d="M12 3a9 9 0 0 1 0 18z"/>',
   out:'<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>',bin:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
   'z-in':'<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21M10.500 7.500v6M7.500 10.500h6"/>','z-out':'<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21M7.500 10.500h6"/>','z-none':'<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/>',
-  other:'<path d="M20 12a8 8 0 1 1-2.500-5.800M20 2.500V7h-4.500"/>',lock:'<path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"/>',unlock:'<path d="M6 11h12v9H6zM8.500 11V7a3.500 3.500 0 0 1 6.800-1"/>',
+  speed:'<path d="M5 17a7 7 0 0 1 14 0M12 17l4-4"/><circle class="f" cx="12" cy="17" r="1.200"/>',other:'<path d="M20 12a8 8 0 1 1-2.500-5.800M20 2.500V7h-4.500"/>',lock:'<path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"/>',unlock:'<path d="M6 11h12v9H6zM8.500 11V7a3.500 3.500 0 0 1 6.800-1"/>',
   keys:'<path d="M8 8.500a4 4 0 1 1 5.800 3.600c-1.200.6-1.800 1.300-1.800 2.900"/><path class="f" d="M10.900 17.500h2.200v2.200h-2.200z"/>',
   close:'<path d="M5 5l14 14M19 5L5 19"/>',ok:'<path d="M4 12.500l5.500 5.500L20 7"/>',
   sky:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
@@ -15,7 +15,7 @@ const P={
 const svg=(n,c='')=>`<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 /* every action has a key; the letters are read as typed, so any keyboard layout works */
 const KEY={play:'space',undo:'u',look:'l',mix:'n',render:'r',strip:'s',sheet:'s',zoom:'z',other:'m',lock:'h',bin:'delete',keys:'?'};
-const B=(a,n,name,c='')=>`<button class="i ${c}" data-a="${a}" aria-label="${name}" title="${name}${KEY[a]?' ('+KEY[a]+')':''}">${svg(n)}</button>`;
+const B=(a,n,name,c='',sp='')=>`<button class="i ${c}" data-a="${a}" aria-label="${name}" title="${name}${KEY[a]?' ('+KEY[a]+')':''}"${sp?` data-speed="${sp}"`:''}>${svg(n)}</button>`;
 const HELP=[[['play','space',' '],['next shot','← →','ArrowRight'],['move shot','⇧← ⇧→','ArrowRight',1]],
   [['remove','del','Delete'],['zoom','z'],['another moment','m'],['hold','h'],['trim start','b ⇧b','b'],['trim end','e ⇧e','e']],
   [['strip or sheet','s'],['look','l'],['new draft','n'],['undo','u']],[['render','r'],['another folder','o']]];
@@ -37,8 +37,11 @@ const live=()=>shots.filter(s=>s.keep),total=()=>live().reduce((x,s)=>x+s.n,0),p
 const startOf=s=>{let f=0;for(const x of live()){if(x===s)return f;f+=x.n}return f};
 const byId=i=>shots.find(s=>s.id===+i),state=s=>{app.dataset.s=s};
 const amt=s=>s.zoom==='none'?0:s.rate*s.n;
+const SPEEDS=[1,.75,.5,1.25,1.5];
+const speedName=s=>String(Number(s.speed.toFixed(3))),speedLabel=s=>'Speed '+speedName(s)+'x',speedMark=s=>speedName(s)+'×';
+const nextSpeed=v=>{const i=SPEEDS.findIndex(x=>Math.abs(x-v)<.0005);return SPEEDS[(i<0?0:i+1)%SPEEDS.length]};
 const pack=s=>({clip:s.clip,part:s.part,keep:s.keep,lock:s.lock,early:s.early,start:s.a/FPS,dur:s.n/FPS,speed:s.speed,zoom:s.zoom,amt:s.rate*s.n,focus:s.focus});
-const unpack=(o,id)=>{const n=Math.max(1,Math.round(o.dur*FPS));return{id,clip:o.clip,part:o.part,keep:o.keep,lock:o.lock,early:o.early,a:o.start*FPS,n,speed:o.speed,zoom:o.zoom,rate:o.amt/n,focus:o.focus}};
+const unpack=(o,id)=>{const n=Math.max(1,Math.round(o.dur*FPS));return{id,clip:o.clip,part:o.part,keep:o.keep,lock:o.lock,early:o.early,a:o.start*FPS,n,speed:o.speed,span:n*o.speed,zoom:o.zoom,rate:o.amt/n,focus:o.focus}};
 const edit_=()=>({seed,look:L,shots:shots.map(pack)});
 
 /* the edit is kept in plan.json a moment after every change */
@@ -172,11 +175,13 @@ function icons(){
 /* the icons over the clicked shot; the trash sits on its right edge */
 function tip(){
   const t=$('tip');if(!sel||app.dataset.s!=='edit'||drag?.moved){t.classList.remove('on');return}
-  let x,y;if(view==='strip'){x=innerWidth/2+px(startOf(sel)+sel.n-T)+extra-10;y=$('film').getBoundingClientRect().top+4}
-  else{const p=$('sheet').querySelector('.cell.sel');if(!p)return;const r=(p.querySelector('.pop')||p).getBoundingClientRect();x=r.right-22;y=r.top>108?r.top-48:r.bottom+4}
-  t.classList.add('on');t.style.left=Math.max(6,Math.min(innerWidth-178,x-149))+'px';t.style.top=y+'px'}
+  let r,right,y;if(view==='strip'){r=el(sel)?.getBoundingClientRect();right=r?r.right:innerWidth/2+px(startOf(sel)+sel.n-T)+extra;y=$('film').getBoundingClientRect().top+4}
+  else{const p=$('sheet').querySelector('.cell.sel');if(!p)return;r=(p.querySelector('.pop')||p).getBoundingClientRect();right=r.right;y=0}
+  t.classList.add('on');const w=t.offsetWidth,h=t.offsetHeight;
+  if(view==='sheet')y=r.top-h-6>=6?r.top-h-6:Math.min(innerHeight-h-6,r.bottom+6);
+  t.style.left=Math.max(6,Math.min(innerWidth-w-6,right-w))+'px';t.style.top=Math.max(6,Math.min(innerHeight-h-6,y))+'px'}
 function pick(s){if(sel===s)return;sel=s;
-  if(s)$('tip').innerHTML=B('zoom','z-'+s.zoom,{in:'zooms in',out:'zooms out',none:'no zoom'}[s.zoom])+B('other','other','another moment')+B('lock',s.lock?'lock':'unlock',s.lock?'held':'hold')+B('bin','bin','remove','bin'),$('tip').querySelector('[data-a=other]').disabled=most(s)-s.n<5;
+  if(s)$('tip').innerHTML=B('zoom','z-'+s.zoom,{in:'zooms in',out:'zooms out',none:'no zoom'}[s.zoom])+B('speed','speed',speedLabel(s),'speed',speedMark(s))+B('other','other','another moment')+B('lock',s.lock?'lock':'unlock',s.lock?'held':'hold')+B('bin','bin','remove','bin'),$('tip').querySelector('[data-a=other]').disabled=most(s)-s.n<5;
   if(view==='strip'){[...$('track').children].forEach(e=>{const on=s&&+e.dataset.id===s.id;e.classList.toggle('sel',!!on);e.querySelectorAll('.h').forEach(h=>h.remove());if(on)e.insertAdjacentHTML('beforeend','<i class="h l"></i><i class="h r"></i>')});$('film').classList.toggle('has',!!s)}
   else[...$('sheet').children].forEach(e=>e.classList.toggle('sel',!!s&&+e.dataset.id===s.id));
   tip()}
@@ -196,6 +201,9 @@ const DO={
   play(){playing?stop():play()},
   strip(){turn('strip')},sheet(){turn('sheet')},
   zoom(){save();mine(sel);sel.zoom={in:'out',out:'none',none:'in'}[sel.zoom];if(!sel.rate)sel.rate=.04/FPS;repick();solo(sel)},
+  speed(){const s=sel;if(!s)return;save();mine(s);const z=amt(s),to=nextSpeed(s.speed),cf=C(s).sec*FPS,span=s.span??s.n*s.speed;let n=Math.max(1,Math.round(span/to)),maxN=Math.max(1,Math.floor((cf-s.a)/to+1e-6));n=Math.min(n,maxN);
+    while(n>1&&s.a+n*to>cf+1e-9)n--;if(s.a+n*to>cf)s.a=Math.max(0,cf-n*to);
+    s.speed=to;s.n=n;s.span=n*to;if(s.zoom!=='none')s.rate=z/n;repick();paint();solo(s)},
   other(){const s=sel;ask(async()=>{const o=await api('moment',pack(s));if(!shots.includes(s)||app.dataset.s!=='edit')return;save();mine(s);s.a=o.start*FPS;s.focus=o.focus;paint();if(!calm)el(s)?.animate([{opacity:0},{opacity:1}],400);if(sel===s)solo(s)})},
   lock(){save();mine(sel);sel.lock=!sel.lock;paint();repick()},
   async bin(){if(live().length<2)return;const s=sel,e=el(s);save();const at0=startOf(s),turnNo=past.length;mine(s);s.keep=false;pick(null);stop();
@@ -295,8 +303,8 @@ $('film').addEventListener('pointermove',e=>{const d=drag;if(!d||d.sheet)return;
   if(!d.moved){d.moved=true;if(d.kind==='move'){save();mine(s);d.el.classList.add('lift')}tip()}
   const f=Math.round(dx/PPS*FPS),s=d.s;
   if(d.kind==='scrub'){const now=performance.now();d.vel=.7*d.vel+.3*(e.clientX-d.last)/Math.max(1,now-d.t);d.last=e.clientX;d.t=now;if(sel)pick(null);at(d.T0-dx/PPS*FPS);show()}
-  if(d.kind==='right'){s.n=Math.max(least(s),Math.min(Math.floor((C(s).sec*FPS-s.a)/s.speed+1e-6),d.n+f));size(d.el,s);cur=s;pos=s.n-1;show();place();bubble(d.el.getBoundingClientRect().right-10,s)}
-  if(d.kind==='left'){const k=Math.min(d.n-least(s),Math.max(-Math.floor(d.a/s.speed+1e-6),f));s.a=Math.max(0,d.a+k*s.speed);s.n=d.n-k;size(d.el,s);extra=px(k);cur=s;pos=0;show();place();bubble(d.el.getBoundingClientRect().left+8,s)}
+  if(d.kind==='right'){s.n=Math.max(least(s),Math.min(Math.floor((C(s).sec*FPS-s.a)/s.speed+1e-6),d.n+f));s.span=s.n*s.speed;size(d.el,s);cur=s;pos=s.n-1;show();place();bubble(d.el.getBoundingClientRect().right-10,s)}
+  if(d.kind==='left'){const k=Math.min(d.n-least(s),Math.max(-Math.floor(d.a/s.speed+1e-6),f));s.a=Math.max(0,d.a+k*s.speed);s.n=d.n-k;s.span=s.n*s.speed;size(d.el,s);extra=px(k);cur=s;pos=0;show();place();bubble(d.el.getBoundingClientRect().left+8,s)}
   if(d.kind==='move'){let x=dx-d.base;const swap=(o,dir)=>{const w=d.el.offsetWidth;d.base+=dir*o.offsetWidth;x=dx-d.base;const i=shots.indexOf(s);shots.splice(i,1);shots.splice(shots.indexOf(byId(o.dataset.id))+(dir>0?1:0),0,s);
       dir>0?o.after(d.el):o.before(d.el);if(!calm)o.animate([{transform:`translateX(${dir*w}px)`},{transform:'none'}],{duration:220,easing:EASE})};
     for(let o;(o=d.el.nextElementSibling)&&x>o.offsetWidth/2;)swap(o,1);for(let o;(o=d.el.previousElementSibling)&&x<-o.offsetWidth/2;)swap(o,-1);
@@ -352,7 +360,7 @@ addEventListener('keydown',e=>{const s=app.dataset.s,k=e.key;if(s==='boot'&&(k==
 function trim(start,by,more){
   const s=sel,n=s.n,a=s.a;let k;
   if(start)k=Math.min(n-least(s),Math.max(-Math.floor(a/s.speed+1e-6),by));else k=n-Math.max(least(s),Math.min(Math.floor((C(s).sec*FPS-a)/s.speed+1e-6),n-by));
-  if(!k)return;stop();cancelAnimationFrame(anim);if(!more)save();else dirty();mine(s);if(start)s.a=Math.max(0,a+k*s.speed);s.n=n-k;
+  if(!k)return;stop();cancelAnimationFrame(anim);if(!more)save();else dirty();mine(s);if(start)s.a=Math.max(0,a+k*s.speed);s.n=n-k;s.span=s.n*s.speed;
   extra=0;cur=s;T=startOf(s)+(start?0:s.n-1);pos=start?0:s.n-1;paint();repick();show()}
 function shift(dir){
   const s=sel,l=live(),o=l[l.indexOf(s)+dir];if(!o)return;stop();cancelAnimationFrame(anim);save();mine(s);const old=rects();
