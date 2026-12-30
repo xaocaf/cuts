@@ -13,6 +13,7 @@ TARGET = "60-90"          # seconds, a random length in this range
 MIN_DUR, MAX_DUR = 1.0, 3.0
 SPLIT_AT = 9.0            # clips this long get two picks
 MIN_SPEED = 0.5           # slowest slow motion
+MAX_SPEED = 1.5           # fastest clip speed
 STEADY = 0.8              # how much shake counts
 ZOOM_SPEED = 0.04         # per second
 REPEAT_P = 0.25           # chance of the same zoom twice in a row
@@ -252,7 +253,7 @@ def clean(s, clips):
     if type(ci) is not int or not 0 <= ci < len(clips):
         raise ValueError("no such clip")
     L = clips[ci].seconds
-    speed = num(s.get("speed", 1.0), 0.25, 1.0)
+    speed = num(s.get("speed", 1.0), 0.25, MAX_SPEED)
     dur = num(s["dur"], 1 / FPS, max(1 / FPS, L / speed))
     zoom = s.get("zoom", "none")
     fx, fy = s.get("focus") or (0.5, 0.5)

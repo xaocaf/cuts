@@ -112,6 +112,67 @@ class Cuts(unittest.TestCase):
         self.assertLessEqual(s["start"] + s["dur"] * s["speed"], L + 0.01)
         self.assertEqual((s["speed"], s["amt"], s["focus"], s["zoom"]), (0.25, 1.0, [0, 1], "none"))
 
+    def test_speed_is_checked_and_kept_inside_its_clip(self):
+        clips, L = main._state["clips"], main._state["clips"][0].seconds
+        base = {"clip": 0, "start": 0.0, "dur": 1.0}
+        self.assertEqual(draft.clean(base, clips)["speed"], 1.0)
+        for speed in (0.25, 0.5, 0.75, 1.0, 1.25, 1.5):
+            s = draft.clean({**base, "speed": speed, "start": 99, "dur": 99}, clips)
+            self.assertEqual(s["speed"], speed)
+            self.assertGreaterEqual(s["start"], 0.0)
+            self.assertLessEqual(s["start"] + s["dur"] * s["speed"], L + 0.01)
+        self.assertEqual(draft.clean({**base, "speed": 9}, clips)["speed"], 1.5)
+        for bad in ("nan", float("inf"), float("-inf"), None):
+            with self.assertRaises((ValueError, TypeError)):
+                draft.clean({**base, "speed": bad}, clips)
+        bad = {**self.project["shots"][0], "speed": "nan"}
+        self.assertEqual(self.post("/save", self.edit(shots=[bad])).status_code, 400)
+
+    def test_speed_comes_back_and_old_plans_use_normal_speed(self):
+        clips = main._state["clips"]
+        shots = []
+        for i, speed in enumerate((0.5, 0.75, 1.0, 1.25, 1.5)):
+            clip = i % len(clips)
+            shots.append({"clip": clip, "part": 0, "keep": True, "start": 0.0,
+                          "dur": min(0.4, clips[clip].seconds / speed), "speed": speed,
+                          "zoom": "none", "amt": 0.0, "focus": [0.5, 0.5]})
+        self.assertEqual(self.post("/save", self.edit(shots=shots)).status_code, 200)
+        before = self.post("/project").get_json()["shots"]
+        self.assertEqual([s["speed"] for s in before], [0.5, 0.75, 1.0, 1.25, 1.5])
+        self.open(self.src)
+        self.assertEqual(self.project["shots"], before)
+
+        normal = [dict(s, speed=1.0, start=0.0, dur=min(0.4, clips[s["clip"]].seconds)) for s in shots]
+        self.assertEqual(self.post("/save", self.edit(shots=normal)).status_code, 200)
+        plan_path = f"{self.src}/cuts/plan.json"
+        with open(plan_path, encoding="utf-8") as fh:
+            plan = json.load(fh)
+        for seg in plan["segments"]:
+            seg.pop("speed")
+        with open(plan_path, "w", encoding="utf-8") as fh:
+            json.dump(plan, fh)
+        self.open(self.src)
+        self.assertEqual([s["speed"] for s in self.project["shots"]], [1.0] * len(normal))
+
+    def test_new_draft_keeps_held_speed(self):
+        shots = self.project["shots"][:]
+        clip = main._state["clips"][shots[0]["clip"]]
+        shots[0].update(lock=True, speed=1.25, start=0.0, dur=min(0.5, clip.seconds / 1.25))
+        new = self.post("/draft", self.edit(shots=shots)).get_json()["shots"]
+        self.assertEqual(new[0], shots[0])
+        self.assertEqual(new[0]["speed"], 1.25)
+
+    def test_another_moment_keeps_speed_and_bounds(self):
+        s = {**self.project["shots"][-1], "start": 0.5, "dur": 0.8, "speed": 1.25}
+        clip = main._state["clips"][s["clip"]]
+        for _ in range(5):
+            r = self.post("/moment", s)
+            self.assertEqual(r.status_code, 200)
+            o = r.get_json()
+            self.assertEqual((o["speed"], o["dur"]), (1.25, 0.8))
+            self.assertGreaterEqual(o["start"], 0.0)
+            self.assertLessEqual(o["start"] + o["dur"] * o["speed"], clip.seconds + 0.01)
+
     # ------------------------------------------------------------------ reading
     def test_folder_is_read(self):
         self.assertEqual([c.name for c in main._state["clips"]], ["a.mp4", "b 'odd'.mp4", "c.mp4"])
