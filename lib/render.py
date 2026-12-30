@@ -105,12 +105,6 @@ def shot_frames(i, s, clip, st, n, vig, gain):
     min_h = base_crop(w, h)[1] / (crop * z.max())
     sc = min(1.0, 1.1 * OH / min_h)
     dw, dh = even(w * sc), even(h * sc)
-    if res is not None:
-        d = res.diagnostics
-        print(f"cuts: shot {i}: {d['frames']} frames, path {d['path']}, zoom {res.crop_factor:.2f}x, "
-              f"{d['tracking_methods']}", file=sys.stderr)
-        for warning in d["warnings"]:
-            print(f"cuts: shot {i} warning: {warning}", file=sys.stderr)
     bw, bh = base_crop(dw, dh)
     fx = float(np.clip(s["focus"][0] * dw, bw / 2, dw - bw / 2))
     fy = float(np.clip(s["focus"][1] * dh, bh / 2, dh - bh / 2))

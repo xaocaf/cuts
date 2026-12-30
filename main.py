@@ -12,7 +12,6 @@ if __name__ == "__main__" and sys.argv[1:] == ["--read"]:      # a background he
     sys.exit()
 
 import threading
-import time
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 
@@ -411,13 +410,11 @@ def make():
         def progress(shot, done, total):
             _job.update(shot=shot, done=done, total=total)
 
-        t = time.time()
         reader.steer(hold=True)              # the render gets the whole computer
         try:
             render.render(kept, clips, settings, out, stop, progress)
         finally:
             reader.steer(hold=False)
-        print(f"cuts: {out} in {time.time() - t:.0f}s", file=sys.stderr)
         _job["file"] = out
 
     start("render", work)
