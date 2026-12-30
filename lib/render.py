@@ -8,9 +8,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import cv2
 import numpy as np
-from scipy.ndimage import gaussian_filter1d
 
-from lib.film import FPS, CutsError, Stopped, even, local, quiet, read_frames, track_all
+from lib.film import FPS, CutsError, Stopped, even, local, quiet, read_frames
+from stabilizer.stabilizer import StabilizerConfig, render_stabilized_frame, stabilize_frames
 
 T_W = 480         # stabilizer tracking width
 OW, OH = 1080, 1920
@@ -18,8 +18,9 @@ AR = OW / OH
 
 SETTINGS = {
     "size": "1080x1920", "crf": 26, "stab": "linear", "sigma": 24.0, "strength": 1.0, "crop_max": 0.20,
-    "zoom_ease": "linear", "slowmo": "flow", "mix": "0.299,0.587,0.114", "levels": 0.5, "contrast": 1.15,
-    "brightness": 0.0, "gamma": 1.0, "scurve": 0.25, "grain": 0.015, "vignette": 0.30, "fade": 0.6,
+    "readout": 0.0, "zoom_ease": "linear", "slowmo": "flow", "mix": "0.299,0.587,0.114", "levels": 0.5,
+    "contrast": 1.15, "brightness": 0.0, "gamma": 1.0, "scurve": 0.25, "grain": 0.015, "vignette": 0.30,
+    "fade": 0.6,
 }
 
 
@@ -44,87 +45,36 @@ def zoom_curve(n, zoom, amt):
     return (1 + amt) ** (t if zoom == "in" else 1 - t)     # constant perceived speed
 
 
-def windows(dw, dh, margin, focus, z):
-    """the 9:16 framing is placed first (centre clamped inside the frame); stabilizer crop
-    and zoom then shrink the window around that centre, so slack exists on every side"""
-    bw, bh = base_crop(dw, dh)
-    cx = float(np.clip(focus[0] * dw, bw / 2, dw - bw / 2))
-    cy = float(np.clip(focus[1] * dh, bh / 2, dh - bh / 2))
-    z = np.asarray(z, float)
-    return cx + 0 * z, cy + 0 * z, bw / (1 + margin) / z, bh / (1 + margin) / z
-
-
-def stab_mats(corr, dw, dh):
-    """corr rows (dx, dy as fraction of width, rotation, log-scale) -> (n,3,3) about frame centre"""
-    s = np.exp(corr[:, 3])
-    c, sn = s * np.cos(corr[:, 2]), s * np.sin(corr[:, 2])
-    cx, cy = dw / 2.0, dh / 2.0
-    A = np.zeros((len(corr), 3, 3))
-    A[:, 0, 0], A[:, 0, 1], A[:, 1, 0], A[:, 1, 1] = c, -sn, sn, c
-    A[:, 0, 2] = corr[:, 0] * dw + cx - c * cx + sn * cy
-    A[:, 1, 2] = corr[:, 1] * dw + cy - sn * cx - c * cy
-    A[:, 2, 2] = 1
-    return A
-
-
-def fits(A, cx, cy, vw, vh, dw, dh):
-    """is every output window covered by real (non-border) source pixels?"""
-    pts = np.ones((len(A), 4, 3))
-    for j, (sx, sy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
-        pts[:, j, 0] = cx + sx * vw / 2
-        pts[:, j, 1] = cy + sy * vh / 2
-    src = np.einsum("nij,nkj->nki", np.linalg.inv(A), pts)
-    x, y = src[..., 0], src[..., 1]
-    return bool((x >= -0.5).all() and (x <= dw + 0.5).all() and (y >= -0.5).all() and (y <= dh + 0.5).all())
-
-
-def auto_margin(corr, dw, dh, focus, z, crop_max, strength):
-    """smallest extra crop that hides the stabilizer borders; if crop_max is not enough,
-    soften the correction instead"""
-    ok = lambda m, k: fits(stab_mats(corr * k, dw, dh), *windows(dw, dh, m, focus, z), dw, dh)
-    for m in np.linspace(0, crop_max, 41):
-        if ok(m, strength):
-            return float(m), strength
-    lo, hi = 0.0, strength
-    for _ in range(14):
-        mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if ok(crop_max, mid) else (lo, mid)
-    return float(crop_max), lo
-
-
-def smooth_path(C, mode, sigma):
-    n = len(C)
-    t = np.arange(n)
-    if mode == "tripod":
-        return np.repeat(C.mean(0, keepdims=True), n, 0)
-    if mode == "linear":
-        return np.stack([np.polyval(np.polyfit(t, C[:, j], 1), t) for j in range(C.shape[1])], 1)
-    pad = min(n - 1, int(3 * sigma))
-    Cp = np.pad(C, ((pad, pad), (0, 0)), mode="reflect", reflect_type="odd")
-    return gaussian_filter1d(Cp, sigma, axis=0)[pad:pad + n]
+def stab_config(st):
+    """old per-plan settings mapped onto the stabilizer's configuration"""
+    return StabilizerConfig(
+        tracking_width=T_W,
+        max_crop=float(st.get("crop_max", 0.20)),
+        strength=min(1.0, max(0.0, float(st.get("strength", 1.0)))),
+        smoothing_seconds=max(1.0 / FPS, float(st.get("sigma", 24.0)) / FPS),
+        readout=max(0.0, float(st.get("readout", 0.0))),
+    )
 
 
 # ----------------------------------------------------------------------------- one shot
 def prep(s, clip, st, n):
-    """one decode at tracking size: camera path correction + auto-levels on the B&W mix"""
+    """one decode at tracking size: stabilizer result + auto-levels on the B&W mix"""
     info = clip.info
     th = even(info["h"] * T_W / info["w"])
     mix = mix_bgr(st["mix"])
-    grays = [cv2.transform(f, mix) for f in read_frames(info["path"], s["start"], s["dur"] * s["speed"], T_W, th, FPS,
-                                                        "bgr24", speed=s["speed"], slowmo=st["slowmo"],
-                                                        src_fps=info["fps"])]
+    frames = read_frames(info["path"], s["start"], s["dur"] * s["speed"], T_W, th, FPS, "bgr24",
+                         speed=s["speed"], slowmo=st["slowmo"], src_fps=info["fps"])
+    try:
+        grays = [cv2.transform(f, mix) for f in frames][:n]
+    finally:
+        frames.close()
     if not grays:
         raise CutsError(f"can't read {clip.name}")
     p1, p99 = np.percentile(np.stack(grays[::3]), [1, 99]) / 255.0
-    corr = np.zeros((len(grays), 4))
+    res = None
     if st["stab"] != "off" and len(grays) >= 3:
-        C = np.cumsum(track_all(grays), axis=0)
-        corr = smooth_path(C, st["stab"], st["sigma"]) - C
-        corr[:, :2] /= T_W
-        corr[:, 2:] = np.clip(corr[:, 2:], -0.1, 0.1)
-    if len(corr) < n:
-        corr = np.concatenate([corr, np.repeat(corr[-1:], n - len(corr), 0)])
-    return corr[:n], (float(p1), float(max(p99, p1 + 0.2)))
+        res = stabilize_frames(grays, FPS, AR, stab_config(st), tuple(s["focus"]))
+    return res, (float(p1), float(max(p99, p1 + 0.2)))
 
 
 def make_lut(st, levels):
@@ -146,19 +96,24 @@ def vignette(amount):
 
 def shot_frames(i, s, clip, st, n, vig, gain):
     """the n finished frames of one shot"""
-    corr, levels = prep(s, clip, st, n)
+    res, levels = prep(s, clip, st, n)
     info = clip.info
     w, h = info["w"], info["h"]
     z = zoom_curve(n, s["zoom"], s["amt"])
-    margin, strength = 0.0, 0.0
-    if st["stab"] != "off":
-        margin, strength = auto_margin(corr, w, h, s["focus"], z, float(st["crop_max"]), float(st["strength"]))
+    crop = res.crop_factor if res is not None else 1.0
     # decode just big enough for the tightest window -> sharp, no aliasing, fast
-    min_h = base_crop(w, h)[1] / ((1 + margin) * z.max())
+    min_h = base_crop(w, h)[1] / (crop * z.max())
     sc = min(1.0, 1.1 * OH / min_h)
     dw, dh = even(w * sc), even(h * sc)
-    A = stab_mats(corr * strength, dw, dh)
-    cx, cy, vw, vh = windows(dw, dh, margin, s["focus"], z)
+    if res is not None:
+        d = res.diagnostics
+        print(f"cuts: shot {i}: {d['frames']} frames, path {d['path']}, zoom {res.crop_factor:.2f}x, "
+              f"{d['tracking_methods']}", file=sys.stderr)
+        for warning in d["warnings"]:
+            print(f"cuts: shot {i} warning: {warning}", file=sys.stderr)
+    bw, bh = base_crop(dw, dh)
+    fx = float(np.clip(s["focus"][0] * dw, bw / 2, dw - bw / 2))
+    fy = float(np.clip(s["focus"][1] * dh, bh / 2, dh - bh / 2))
     lut, mix = make_lut(st, levels), mix_bgr(st["mix"])
     rng = np.random.default_rng((1, i))
     frames = read_frames(info["path"], s["start"], s["dur"] * s["speed"], dw, dh, FPS, "bgr24", "lanczos",
@@ -170,10 +125,16 @@ def shot_frames(i, s, clip, st, n, vig, gain):
             last = fr if fr is not None else last
             if last is None:
                 raise CutsError(f"can't read {clip.name}")
-            kk = OW / vw[k]
-            S = np.array([[kk, 0, -kk * (cx[k] - vw[k] / 2)], [0, kk, -kk * (cy[k] - vh[k] / 2)], [0, 0, 1]])
-            img = cv2.warpAffine(cv2.transform(last, mix), (S @ A[k])[:2], (OW, OH), flags=cv2.INTER_CUBIC,
-                                 borderMode=cv2.BORDER_REPLICATE)
+            gray = cv2.transform(last, mix)
+            if res is not None:
+                img = render_stabilized_frame(gray, min(k, len(res.matrices) - 1), res, (OW, OH),
+                                              extra_zoom=float(z[k]))
+            else:
+                vw, vh = bw / z[k], bh / z[k]
+                kk = OW / vw
+                S = np.array([[kk, 0, -kk * (fx - vw / 2)], [0, kk, -kk * (fy - vh / 2)], [0, 0, 1]])
+                img = cv2.warpAffine(gray, S[:2], (OW, OH), flags=cv2.INTER_CUBIC,
+                                     borderMode=cv2.BORDER_REPLICATE)
             img = cv2.multiply(cv2.LUT(img, lut), vig, dtype=cv2.CV_32F)
             if st["grain"] > 0:
                 nz = rng.standard_normal((OH // 2, OW // 2), dtype=np.float32)
