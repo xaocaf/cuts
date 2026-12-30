@@ -346,6 +346,44 @@ class Cuts(unittest.TestCase):
         self.assertEqual(os.listdir(f"{self.src}/cuts"), [])
         self.assertFalse([t for t in threading.enumerate() if t.name.startswith("ThreadPool")])
 
+    def test_render_retimes_all_speeds(self):
+        base = dict(self.project["shots"][0], clip=0, part=0, keep=True, lock=False, early=False,
+                    start=0.0, zoom="none", amt=0.0, focus=[0.5, 0.5])
+        span = 0.2
+        shots = [dict(base, speed=speed, dur=round(span / speed, 4))
+                 for speed in (0.5, 0.75, 1.0, 1.25, 1.5)]
+        self.assertEqual(self.post("/render", self.edit(shots=shots)).status_code, 200)
+        s = self.settle()
+        self.assertIsNone(s["error"])
+        streams = frames_of(s["file"])
+        self.assertEqual(len(streams), 1)                                    # no sound stream
+        v = streams[0]
+        self.assertEqual((v["codec_type"], v["width"], v["height"]), ("video", 1080, 1920))
+        expected = sum(max(1, int(round(x["dur"] * 30))) for x in shots)
+        self.assertEqual(int(v["nb_read_frames"]), expected)
+        times = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                                         "frame=best_effort_timestamp_time", "-of", "csv=p=0", s["file"]],
+                                        text=True).split()
+        times = [float(t.strip(",")) for t in times]
+        self.assertEqual(len(times), expected)
+        for a, b in zip(times, times[1:]):
+            self.assertAlmostEqual(b - a, 1 / 30, 3)
+
+    def test_stabilizer_receives_retimed_frames(self):
+        clip = main._state["clips"][0]
+        st = dict(render.SETTINGS)
+        for speed, n in ((0.5, 12), (1.25, 5), (1.5, 4)):
+            s = {"start": 0.0, "dur": n / 30, "speed": speed, "focus": [0.5, 0.5]}
+            res, levels = render.prep(s, clip, st, n)
+            self.assertIsNotNone(res)
+            self.assertEqual(res.matrices.shape, (n, 3, 3))
+            self.assertEqual(res.diagnostics["frames"], n)
+            self.assertGreaterEqual(res.crop_factor, 1.0)
+            self.assertTrue(all(isinstance(w, str) for w in res.diagnostics["warnings"]))
+        off, levels = render.prep({"start": 0.0, "dur": 4 / 30, "speed": 1.5, "focus": [0.5, 0.5]},
+                                  clip, dict(st, stab="off"), 4)
+        self.assertIsNone(off)
+
     def test_joined_shots_keep_their_length_and_order(self):
         import cv2
         shots = [dict(self.project["shots"][0], clip=0, start=0.0, dur=d, speed=1.0, keep=True) for d in (0.4, 0.8, 0.3)]

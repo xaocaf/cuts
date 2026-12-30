@@ -20,7 +20,10 @@ folder next to them, small preview copies go to the system cache (last 4 folders
 - pull its edges to trim, drag it to move it, use the trash to remove it
 - the strip opens after a quick look at each clip. the rest is read in the background, then the real picks replace
   every shot you haven't touched. new draft works once that is done
-- the other icons change the zoom, find another moment of the clip, or hold the shot when you make a new draft
+- the other icons change the zoom, cycle the speed, find another moment of the clip, or hold the shot when you make a new draft
+- each shot has its own speed: click the speedometer or press `v` to cycle `1x → 0.75x → 0.5x → 1.25x → 1.5x → 1x`.
+  slow motion uses motion interpolation in the rendered reel, faster speeds sample frames; the preview stays immediate
+- `s` still switches between the strip and the sheet
 - every action has a key: press `?` or click the question mark to see them all
 
 ## run
